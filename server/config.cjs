@@ -1,5 +1,5 @@
 'use strict';
-// Public identifiers only. Firebase verifies identity; Vercel stores workspace data.
+// Public identifiers only. Firebase verifies identity; the server's PostgreSQL and private disk store workspace data.
 module.exports = Object.freeze({
   projectId: 'birlikte-iyilik-ekip',
   siteUrl: 'https://ekip.birlikteiyilik.com',

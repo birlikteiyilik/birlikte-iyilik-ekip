@@ -1,9 +1,9 @@
 'use strict';
-const blob = require('@vercel/blob');
+const {getDiskStorage} = require('./disk-storage.cjs');
 const cfg = require('./config.cjs');
 const {fail} = require('./http.cjs');
 const timestamp = () => new Date().toISOString();
-module.exports = function createStorage({db,authorize,blobClient=blob}) {
+module.exports = function createStorage({db,authorize,blobClient=getDiskStorage()}) {
   const usageRef=db.doc('system/storage');
   function locate(path) {
     const match=/^boards\/([a-zA-Z0-9_:-]{1,100})\/([a-zA-Z0-9_:-]{1,100})\/([a-zA-Z0-9_:-]{1,100})$/.exec(path);

@@ -1,29 +1,37 @@
 'use strict';
-const {handleUploadPresigned}=require('@vercel/blob/client');
-const {issueSignedToken}=require('@vercel/blob');
-const {authenticate,readJson,json,error,fail}=require('../server/http.cjs');
+const cfg=require('../server/config.cjs');
+const {authenticate,json,error,fail}=require('../server/http.cjs');
 const {getWorkspace}=require('../server/service.cjs');
-const {getServices}=require('../server/admin.cjs');
+const SIZE='Dosya boyutu yükleme kaydıyla eşleşmiyor.';
+// PUT /api/upload?path=boards/{boardId}/{nodeId}/{fileId} with the raw file as the body.
+// The browser first reserves the file (POST /boards/{id}/files/prepare). The body must match
+// that reservation exactly: same uploader, editor access, Content-Type and byte count. The
+// bytes are written once (no overwrite), then the record becomes ready in the same request.
 module.exports=async function upload(req,res) {
   try {
-    if(req.method!=='POST')fail(405,'POST gerekli.');
-    const body=await readJson(req,20000);
-    const result=await handleUploadPresigned({request:req,body,
-      async getSignedToken(pathname) {
-        const auth=await authenticate(req),service=getWorkspace(),u=await service.user({auth});
-        const {boardId,nodeId,id}=service.storage.locate(pathname),b=await service.getBoard(u,boardId,'editor',false);
-        const file=await service.storage.pending(pathname,u,b);
-        return {token:await issueSignedToken({pathname,operations:['put'],validUntil:Date.now()+10*60000,allowedContentTypes:[file.type],maximumSizeInBytes:file.size}),urlOptions:{allowedContentTypes:[file.type],maximumSizeInBytes:file.size,validUntil:Date.now()+10*60000,addRandomSuffix:false,allowOverwrite:false,cacheControlMaxAge:60,
-          tokenPayload:JSON.stringify({uid:u.id,boardId,nodeId,id,path:pathname})}};
-      },
-      async onUploadCompleted({blob,tokenPayload}) {
-        const data=JSON.parse(tokenPayload||'null');if(!data||blob.pathname!==data.path)fail(403,'Yükleme bildirimi geçersiz.');
-        const service=getWorkspace(),s=await getServices().db.doc('users/'+service.ident(data.uid)).get();
-        if(!s.exists||!s.data().active)fail(403,'Üye erişimi kapanmış.');
-        const u={...s.data(),id:s.id},b=await service.getBoard(u,data.boardId,'editor',false);
-        await service.storage.finish({u,b,body:data});
-      }
-    });
-    json(res,200,result);
-  }catch(e){error(res,e);}
+    if(req.method!=='PUT'){res.setHeader('Allow','PUT');fail(405,'PUT gerekli.');}
+    const length=req.headers['content-length'],declared=length===undefined?null:Number(length);
+    if(declared!==null&&(!/^\d{1,12}$/.test(length)||!Number.isSafeInteger(declared)))fail(400,'Geçersiz içerik uzunluğu.');
+    if(declared>cfg.fileLimit)fail(413,'Dosya 1 bayt ile 10 MB arasında olmalı.');
+    const auth=await authenticate(req),service=getWorkspace(),u=await service.user({auth});
+    const path=new URL(req.url,'https://local.invalid').searchParams.get('path')||'';
+    const {boardId,nodeId,id}=service.storage.locate(path),b=await service.getBoard(u,boardId,'editor',false);
+    const file=await service.storage.pending(path,u,b);
+    if(String(req.headers['content-encoding']||'identity').trim().toLowerCase()!=='identity')fail(415,'Dosya sıkıştırılmadan gönderilmeli.');
+    if(String(req.headers['content-type']||'').trim().toLowerCase()!==file.type)fail(422,'Dosya türü yükleme kaydıyla eşleşmiyor.');
+    if(declared!==null&&declared!==file.size)fail(422,SIZE);
+    try {
+      await service.storage.blob.put(path,req,{access:'private',contentType:file.type,addRandomSuffix:false,allowOverwrite:false,maximumSizeInBytes:cfg.fileLimit,expectedSize:file.size});
+    } catch(e) {
+      if(e.code==='BLOB_EXISTS')fail(409,'Bu dosya zaten yüklenmiş.');
+      if(e.code==='BLOB_TOO_LARGE')fail(413,'Dosya 1 bayt ile 10 MB arasında olmalı.');
+      if(e.code==='BLOB_SIZE_MISMATCH')fail(422,SIZE);
+      throw e;
+    }
+    json(res,200,await service.storage.finish({u,b,body:{path,id,nodeId}}));
+  } catch(e) {
+    // A rejected body is not read to the end; close the connection instead of draining it.
+    if(!req.complete&&!res.headersSent)res.setHeader('Connection','close');
+    if(!res.headersSent)error(res,e);else res.destroy();
+  }
 };

@@ -1,7 +1,6 @@
 import {initializeApp} from 'firebase/app';
 import {getAuth,setPersistence,browserSessionPersistence,signInWithEmailAndPassword,signInWithPopup,GoogleAuthProvider,signOut,createUserWithEmailAndPassword,sendEmailVerification,sendPasswordResetEmail,updateProfile,connectAuthEmulator,onAuthStateChanged} from 'firebase/auth';
 import {getFunctions,httpsCallable,connectFunctionsEmulator} from 'firebase/functions';
-import {uploadPresigned as uploadBlob} from '@vercel/blob/client';
 import {getStorage,ref,uploadBytes,getBlob,connectStorageEmulator} from 'firebase/storage';
 const config=window.DAL_CONFIG;
 const app=initializeApp(config.firebase),auth=getAuth(app),functions=getFunctions(app,config.region),storage=getStorage(app);
@@ -37,9 +36,14 @@ async function upload(boardId,nodeId,file){
  if(!file||file.size<1||file.size>10*1024*1024)throw error('Dosya 1 bayt ile 10 MB arasında olmalı.');
  const id=crypto.randomUUID(),path=`boards/${boardId}/${nodeId}/${id}`,body={id,nodeId,path,name:file.name,size:file.size,type:file.type||'application/octet-stream'};
  await api(`/boards/${boardId}/files/prepare`,'POST',body);
- if(local)await uploadBytes(ref(storage,path),file,{contentType:body.type});
- else await uploadBlob(path,file,{access:'private',handleUploadUrl:'/api/upload',contentType:body.type,headers:{Authorization:'Bearer '+await auth.currentUser.getIdToken()}});
- return api(`/boards/${boardId}/files`,'POST',body);
+ if(local){await uploadBytes(ref(storage,path),file,{contentType:body.type});return api(`/boards/${boardId}/files`,'POST',body);}
+ // The server checks the reservation, writes the exact bytes once and marks the file ready.
+ let response,result;cache.clear();
+ try{response=await fetch('/api/upload?'+new URLSearchParams({path}),{method:'PUT',headers:{'Content-Type':body.type,Authorization:'Bearer '+await auth.currentUser.getIdToken()},body:file});}
+ catch{throw error('Dosya yüklenemedi. Bağlantıyı kontrol edip yeniden deneyin.',503);}
+ try{result=await response.json();}catch{throw error('Dosya yüklenemedi. Bağlantıyı kontrol edip yeniden deneyin.',response.status||503);}
+ if(!response.ok||result.error)throw Object.assign(new Error(result.error?.detail||'Dosya yüklenemedi.'),{status:result.error?.status||response.status,body:result.error||{detail:'Dosya yüklenemedi.'}});
+ cache.clear();return result;
 }
 async function authorizedDownload(url,name){
  await ready;if(!auth.currentUser)throw error('Yeniden giriş yapın.',401);

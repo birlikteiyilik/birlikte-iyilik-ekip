@@ -40,7 +40,7 @@ module.exports=function createTransfer({db,fail,ident,check,document,requestHash
    dest.nodes.push(...branch);dest.relations.push(...doc.relations.filter(r=>ids.has(r.from)&&ids.has(r.to)));C.remove(doc,nodeId);
    const from=document(doc),to=document(dest),sourceRevision=b.revision+1,targetRevision=(previous?.revision||0)+1;
    const targetRecord={name,content:to.content,revision:targetRevision,archived:false,purpose:'daily',dailyOwnerId:ownerId,roles:{[ownerId]:'editor'},memberIds:[ownerId],createdAt:previous?.createdAt||stamp,updatedAt:stamp};
-   // All reads above. Files retain their private Blob path, with exactly one live
+   // All reads above. Files retain their private storage path, with exactly one live
    // metadata record, so quota and download authorization follow the new list.
    tx.update(source,{content:from.content,revision:sourceRevision,updatedAt:stamp});
    if(previous)tx.update(target,targetRecord);else tx.create(target,targetRecord);

@@ -12,7 +12,6 @@
     "security:audit": "pnpm audit"
   },
   "dependencies": {
-    "@vercel/blob": "2.8.2",
     "fflate": "0.8.3",
     "firebase": "13.1.0",
     "firebase-admin": "14.5.0",
