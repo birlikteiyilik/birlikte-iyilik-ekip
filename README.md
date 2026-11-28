@@ -8,7 +8,7 @@ Birlikte İyilik ekibinin projelerini, görevlerini, organizasyonunu ve toplant�
 
 **Commit/push hesabı:** `augrclk`
 
-**Vercel sahibi:** birlikteiyilik hesabının `birlikteiyilikakademi-8992s-projects` takımı.
+**Barındırma:** Birlikte İyilik VPS'i (Ubuntu 24.04, Caddy, Node 22, PostgreSQL 18). İşletim: [sunucu/README.md](sunucu/README.md).
 
 Ana sitenin `birlikteiyilik/birlikteiyilik.com` deposundan bağımsız yayınlanır.
 
@@ -54,10 +54,10 @@ Ana sitenin `birlikteiyilik/birlikteiyilik.com` deposundan bağımsız yayınlan
 | Servis | Görevi |
 | --- | --- |
 | Firebase Auth / Spark | Giriş ve kimlik doğrulama |
-| Vercel CDN + Node.js Functions / Hobby | Web sitesi, yetki denetimi ve API |
-| Vercel Marketplace Neon / Free | Ekip profilleri ve tüm ortak kayıtlar |
-| Vercel Private Blob | Dosyalar ve sıkıştırılmış günlük yedekler |
-| GitHub | Kaynak, dokümantasyon, testler ve kısa ömürlü kimlikle günlük bakım |
+| VPS: Caddy + Node 22 (`sunucu/server.mjs`) | Web sitesi, yetki denetimi ve API |
+| VPS: yerel PostgreSQL 18 | Ekip profilleri ve tüm ortak kayıtlar |
+| VPS: sunucu diski (`/var/lib/ekip/dosyalar`) | Dosyalar ve sıkıştırılmış günlük yedekler |
+| GitHub | Kaynak, dokümantasyon, testler, sunucuya yayın ve kısa ömürlü kimlikle günlük bakım |
 
 Üretimde Firestore, Firebase Storage ve Firebase Cloud Functions kullanılmaz. Blaze, hizmet hesabı özel anahtarı veya Google Cloud IAM kurulumu gerekmez. Korunan Firebase emülatör dosyaları eski yerel test akışı içindir; üretime yayınlamayın.
 
@@ -74,9 +74,9 @@ pnpm build
 pnpm preview
 ```
 
-`test:api`, yalnız yerel Firebase Auth emülatörü ve PGlite PostgreSQL motoruyla çalışır; canlı kullanıcı/kayıt oluşturmaz. `preview`, `http://localhost:5173` üzerinde statik ekranları sunar; Vercel API yerine geçmez. Eski tam tarayıcı emülatörü [MIMARI.md](MIMARI.md#yerel-geliştirme-ve-test) içinde açıklanır.
+`test:api`, yalnız yerel Firebase Auth emülatörü ve PGlite PostgreSQL motoruyla çalışır; canlı kullanıcı/kayıt oluşturmaz. `preview`, `http://localhost:5173` üzerinde statik ekranları sunar; API'yi `pnpm start` ile açılan Node sunucusu verir ([sunucu/README.md](sunucu/README.md)). Eski tam tarayıcı emülatörü [MIMARI.md](MIMARI.md#yerel-geliştirme-ve-test) içinde açıklanır.
 
-Depo public; `augrclk` ile `main` dalına gönderilen commitler mevcut GitHub–Vercel bağlantısıyla şirket hesabında otomatik yayınlanır. Yayın tokenı gerekmez. Akış [docs/OTOMATIK_YAYIN.md](docs/OTOMATIK_YAYIN.md), son gerçek yayın kanıtı [DOĞRULAMA.md](DOĞRULAMA.md) içinde tutulur. Test ve günlük bakım işleri ayrı çalışır. Bakım GitHub OIDC kimliğiyle yetkilendirilir; `CRON_SECRET` gerekmez. Ortam değişkenleri ve ücretsiz kaynak bütçeleri mimari belgesindedir.
+Depo public; `main` dalına gelen commitleri `.github/workflows/sunucu-yayin.yml` test edip derler ve VPS'e yayınlar. Vercel dönemindeki akış [docs/OTOMATIK_YAYIN.md](docs/OTOMATIK_YAYIN.md) içinde tarihçe olarak durur; yayın kanıtları [DOĞRULAMA.md](DOĞRULAMA.md) içinde tutulur. Test ve günlük bakım işleri ayrı çalışır. Bakım GitHub OIDC kimliğiyle yetkilendirilir; `CRON_SECRET` gerekmez. Ortam değişkenleri ve ücretsiz kaynak bütçeleri mimari belgesindedir.
 
 Temel kaynak lisansı [LICENSE.txt](LICENSE.txt) içinde korunmuştur. Kurum logoları kullanıcı tarafından bu proje için sağlanmıştır.
 

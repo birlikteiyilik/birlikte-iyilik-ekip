@@ -1,5 +1,7 @@
 # GitHub’dan otomatik Vercel yayını
 
+> 28 Kasım 2026: Ekip Vercel'den Birlikte İyilik VPS'ine taşınıyor. Yeni yayın akışı `.github/workflows/sunucu-yayin.yml` ve [sunucu/README.md](../sunucu/README.md) içindedir. Bu belge Vercel dönemini anlatır.
+
 Depo **birlikteiyilik/birlikte-iyilik-ekip** artık **public**. Commit/push hesabı **augrclk**; Vercel hesabı **birlikteiyilikakademi-8992**, takımı **birlikteiyilikakademi-8992s-projects**. Canlı adres **https://ekip.birlikteiyilik.com**. Ana web sitesinin deposu bu akıştan bağımsızdır.
 
 ## 12 Ekim davet yönetimi yayını

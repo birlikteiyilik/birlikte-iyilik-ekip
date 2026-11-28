@@ -1,6 +1,6 @@
 # Birlikte İyilik Ekip — mimari ve işletim rehberi
 
-Son güncelleme: **24 Ekim 2026**. Projeyi devralan geliştirici için servis, veri ve işletim rehberi. Gerçek test/yayın durumu [DOĞRULAMA.md](DO%C4%9ERULAMA.md) içinde tutulur; bir servisin oluşturulması tüm canlı akışların doğrulandığı anlamına gelmez.
+Son güncelleme: **28 Kasım 2026** (Vercel'den VPS'e geçiş, `vps-gecis` dalı). Sunucu işletimi: [sunucu/README.md](sunucu/README.md). Projeyi devralan geliştirici için servis, veri ve işletim rehberi. Gerçek test/yayın durumu [DOĞRULAMA.md](DO%C4%9ERULAMA.md) içinde tutulur; bir servisin oluşturulması tüm canlı akışların doğrulandığı anlamına gelmez.
 
 ## Amaç, sahiplik ve karar
 
@@ -11,34 +11,30 @@ Birlikte İyilik ekibinin proje, organizasyon, görev, toplantı ve dosyaların�
 | Adres | `https://ekip.birlikteiyilik.com` |
 | Kaynak deposu | `birlikteiyilik/birlikte-iyilik-ekip` |
 | Commit ve push hesabı | `augrclk` |
-| Vercel takımı | `birlikteiyilikakademi-8992s-projects` — birlikteiyilik hesabı |
-| Vercel projesi/dalı | `birlikte-iyilik-ekip` / `main` |
-| Vercel proje kimliği | `prj_UYc23eeMDrVhlPLZ0gSAbKRB2Ywx` |
-| Vercel takım kimliği | `team_0xhbl5nKwdqDc7EeaJBnQK8V` |
+| Sunucu | Ubuntu 24.04 VPS (Almanya); Caddy önde, Node 22, uygulama `ekip`, `127.0.0.1:3004`, servis `birlikte@ekip` |
 | Firebase | `birlikte-iyilik-ekip`, Spark |
-| PostgreSQL | Neon Free: `birlikte-iyilik-ekip-db`, Frankfurt |
-| Dosya alanı | Private Blob: `ekip-ozel-dosyalar`, Frankfurt `fra1` |
+| PostgreSQL | Sunucuda yerel PostgreSQL 18, veri tabanı `ekip`, unix soketi |
+| Dosya alanı | Sunucu diski: `/var/lib/ekip/dosyalar` |
+| Eski barındırma (geçişten sonra kapatılacak) | Vercel `birlikteiyilikakademi-8992s-projects` / `birlikte-iyilik-ekip` (`prj_UYc23eeMDrVhlPLZ0gSAbKRB2Ywx`, `team_0xhbl5nKwdqDc7EeaJBnQK8V`); Neon `birlikte-iyilik-ekip-db`; Blob `ekip-ozel-dosyalar` |
 
-**Son karar: Firebase yalnız giriş için; ortak kayıtlar Vercel'e bağlı PostgreSQL'de.** Özel dosyalar ve sıkıştırılmış yedekler Blob'da. Bu dağılım ücretli Firebase Functions/Storage ve yönetici hizmet hesabı kurulumu gerektirmeden sunucu tarafında yetkilendirme sağlar.
+**Son karar: Firebase yalnız giriş için; ortak kayıtlar sunucudaki PostgreSQL'de.** Özel dosyalar ve sıkıştırılmış yedekler sunucu diskinde. Bu dağılım ücretli Firebase Functions/Storage ve yönetici hizmet hesabı kurulumu gerektirmeden sunucu tarafında yetkilendirme sağlar.
 
-Ana sitenin `birlikteiyilik/birlikteiyilik.com` deposuna ekip kodu veya verisi kopyalanmaz. Commit yazarı, repo sahibi, Vercel sahibi ve Firebase sahibi ayrı kavramlardır. Yanlış Vercel takımına bağlanmayın.
+Ana sitenin `birlikteiyilik/birlikteiyilik.com` deposuna ekip kodu veya verisi kopyalanmaz. Commit yazarı, repo sahibi, sunucu yöneticisi ve Firebase sahibi ayrı kavramlardır.
 
 ```mermaid
 flowchart LR
-  Git[GitHub kaynak ve testler] -->|Test edilmiş kaynak / şirket hesabıyla CLI yayını| Web[Vercel CDN / web arayüzü]
-  Browser[Tarayıcı] --> Web
+  Git[GitHub testleri ve sunucu yayını] -->|rsync + birlikte-yayinla| API
+  Browser[Tarayıcı] -->|HTTPS| Caddy[Caddy / VPS]
+  Caddy --> API[Node 22: dist/ + API / 127.0.0.1:3004]
   Browser <-->|Google veya e-posta girişi| Auth[Firebase Auth / Spark]
-  Browser -->|Firebase ID token| API[Vercel Node.js API / fra1]
-  API -->|İmza ve proje doğrulaması| Auth
-  API <-->|Yetkili SQL işlemleri| DB[Neon PostgreSQL / Free]
-  API -->|Dosyaya özel kısa süreli izin| Browser
-  Browser -->|Doğrudan özel yükleme| Blob[Vercel Private Blob]
-  Blob -->|İmzalı tamamlanma bildirimi| API
-  API <-->|Yetkili indirme / gzip yedek| Blob
-  Cron[GitHub Actions günlük bakım] -->|Kısa ömürlü imzalı GitHub OIDC kimliği| API
+  API -->|İmza ve proje doğrulaması, public JWKS| Auth
+  API <-->|Yetkili SQL işlemleri, unix soketi| DB[PostgreSQL 18 / yerel]
+  Browser -->|Rezervasyona birebir uyan PUT /api/upload| API
+  API <-->|Özel dosyalar, gzip yedek| Disk[Sunucu diski / DOSYA_KOKU]
+  Cron[GitHub Actions günlük bakım] -->|Kısa ömürlü imzalı GitHub OIDC kimliği| Caddy
 ```
 
-GitHub ekip verisinin yedeği değildir. Vercel'in geçici dosya sistemi kalıcı veritabanı değildir. Üretimde Firestore, Firebase Storage ve Firebase Cloud Functions kullanılmaz. Blaze, Google Cloud IAM/WIF veya hizmet hesabı özel anahtarı bu mimarinin parçası değildir.
+GitHub ekip verisinin yedeği değildir. Veri tabanı, dosyalar ve günlük yedekler aynı sunucudadır; makine dışı kopya ayrıca planlanmalıdır. Üretimde Firestore, Firebase Storage ve Firebase Cloud Functions kullanılmaz. Blaze, Google Cloud IAM/WIF veya hizmet hesabı özel anahtarı bu mimarinin parçası değildir.
 
 ## Kod haritası
 
@@ -51,19 +47,23 @@ GitHub ekip verisinin yedeği değildir. Vercel'in geçici dosya sistemi kalıc�
 | `web/work-plan.js`, `web/operations.js`, `web/operations.css`, `web/tree-workspace*.js`, `web/workspace-flow.css` | Ortak iş düzenleme kontrolleri, görünüm geçişleri ve erişilebilir mobil arayüz |
 | `web/team.js`, `web/hub.js` | Ortak kayıt/dosya/geçmiş; panel ve ekip ekranları |
 | `firebase/client.js`, `firebase/web-config.json` | Auth/API istemcisi; herkese açık Firebase web ayarları |
-| `api/` | Vercel HTTP işlev girişleri |
+| `api/` | HTTP uçları; `sunucu/server.mjs` bunları `/api/*` adreslerine bağlar |
 | `server/admin.cjs`, `server/http.cjs` | ID token, ortam, boyut sınırı, hata ve yanıt başlıkları |
 | `server/firebase-auth.cjs` | Üretimde Firebase ID token imza/claim doğrulaması; Google public JWKS + JOSE |
 | `server/workspace.cjs` | Ekip üyeliği, roller ve ortak iş kuralları |
 | `server/database.cjs` | SQL belge adaptörü, sorgu ve transaction |
 | `server/storage.cjs` | Dosya rezervasyonu, doğrulama ve temizlik |
+| `server/disk-storage.cjs` | Özel dosyaların disk adaptörü (`put/get/head/del`, yan dosya, atomik yazma) |
 | `server/snapshots.cjs`, `server/backup.cjs` | Sürüm sıkıştırma; yedek, ZIP ve günlük bakım |
 | `scripts/build.mjs`, `scripts/sync-shared.mjs` | Web build'i; üretimde doğrudan ortak kaynak kullanımı ve eski emülatöre kopyalama |
 | `tests/` | Model, HTTP/PostgreSQL ve eski emülatör testleri |
 | `.github/workflows/tests.yml` | Test/build; yayın tokenı kullanmaz |
+| `.github/workflows/sunucu-yayin.yml`, `sunucu/surum-hazirla.mjs` | `main` push'unda test, derleme ve VPS'e yayın |
+| `sunucu/` | Node sunucusu, `vercel.json` kuralları, sağlık kontrolü, taşıma betikleri, ortam belgeleri ve testleri |
 | `.github/workflows/maintenance.yml`, `scripts/run-maintenance.mjs` | Günlük bakım çağrısı; kalıcı anahtar kullanmaz |
 | `server/maintenance-auth.cjs` | GitHub işinin imza, depo, dal ve iş dosyasını doğrular |
-| `vercel.json`, `.vercelignore` | Build, API/SPA yönlendirmesi, bölge, başlık ve yükleme kapsamı |
+| `vercel.json` | API/SPA yönlendirmesi, başlıklar ve API süre sınırı; sunucu açılışta okur |
+| `.vercelignore` | Yalnızca geçiş bitene kadar Vercel yüklemesi için |
 | `functions/`, `firebase.json`, Firebase kuralları | Korunan eski yerel emülatör düzeni; üretime dağıtılmayacak |
 
 `dist/`, `functions/shared/`, `functions/workspace.cjs`, `functions/snapshots.cjs` üretilir. Kaynağı düzenleyip build/test çalıştırın; kopyaları elle düzenlemeyin. `node_modules`, `.vercel`, `.env*`, loglar ve emülatör verisi depoya girmez.
@@ -78,7 +78,7 @@ GitHub ekip verisinin yedeği değildir. Vercel'in geçici dosya sistemi kalıc�
 
 Kurucu, doğrulanmış `birlikteiyilikakademi@gmail.com` hesabıdır. Kurucu/kendi yönetici erişimini yanlışlıkla kaldırma engellenir. Davet 7 gün geçerli, seçilen çalışma/role bağlı ve ilk başarılı girişte tüketilir. Davet bağlantısını yönetici paylaşır; uygulama ekip davet e-postası göndermez.
 
-**Kurum ekibi ile proje üyeliği farklıdır.** Çalışma seçilmeden kabul edilen davet de aktif kurum üyeliği oluşturur. `/hub.people`, aktif `users` kayıtlarından yalnız `id`, `name`, izin varsa `avatarVersion` üretir; bu liste için ortak proje gerekmez. Bekleyen davet ve pasif kullanıcı ekibe dahil edilmez. E-posta, kurum rolü, fotoğraf baytları ve Blob referansı bu listeye çıkmaz. Fotoğrafların mevcut kendisi/yönetici/ortak proje sınırı korunur; ortak projesi olmayan kişinin baş harfleri gösterilir. Projeler, görevler, dosyalar ve ekranın iş sayıları yine kullanıcının mevcut proje yetkisine göre hesaplanır. Ekipte görünmek projeye erişim sağlamaz. Yeni üye bir sonraki panel yenilemesinde görünür; ek sorgu aktif ad/fotoğraf metadata alanlarıyla sınırlıdır, yeni bir sürekli sorgulama eklenmez.
+**Kurum ekibi ile proje üyeliği farklıdır.** Çalışma seçilmeden kabul edilen davet de aktif kurum üyeliği oluşturur. `/hub.people`, aktif `users` kayıtlarından yalnız `id`, `name`, izin varsa `avatarVersion` üretir; bu liste için ortak proje gerekmez. Bekleyen davet ve pasif kullanıcı ekibe dahil edilmez. E-posta, kurum rolü, fotoğraf baytları ve dosya yolu bu listeye çıkmaz. Fotoğrafların mevcut kendisi/yönetici/ortak proje sınırı korunur; ortak projesi olmayan kişinin baş harfleri gösterilir. Projeler, görevler, dosyalar ve ekranın iş sayıları yine kullanıcının mevcut proje yetkisine göre hesaplanır. Ekipte görünmek projeye erişim sağlamaz. Yeni üye bir sonraki panel yenilemesinde görünür; ek sorgu aktif ad/fotoğraf metadata alanlarıyla sınırlıdır, yeni bir sürekli sorgulama eklenmez.
 
 | Rol | İzin |
 | --- | --- |
@@ -90,7 +90,7 @@ Kurucu, doğrulanmış `birlikteiyilikakademi@gmail.com` hesabıdır. Kurucu/ken
 
 Ekip profilini `active=false` yapmak sonraki istekte erişimi keser. Token doğrulaması `checkRevoked` kullanmaz: Firebase hesabını kapatmak eldeki ID tokenı hemen iptal etmiş sayılmaz. Acil erişim kesme için ekip profilini de pasifleştirin.
 
-API `private, no-store` ve `nosniff` döner; hassas bağlantı/hata metni tarayıcıya verilmez. Bellekte kullanıcı/dakika istek sınırı işlev örneği başınadır, kesin küresel kota değildir. Preview canlı verilere bağlanmaz. Üretimde emülatör ortam değişkenleri reddedilir.
+API `private, no-store` ve `nosniff` döner; hassas bağlantı/hata metni tarayıcıya verilmez. Kullanıcı başına dakikada 90 istek ve IP başına dakikada 30 başarısız oturum sınırı sunucu sürecinin belleğindedir; yeniden başlatmada sıfırlanır. `APP_ENV` `production` ya da `test` değilse API çalışmaz. Üretimde emülatör ortam değişkenleri reddedilir.
 
 ## PostgreSQL modeli
 
@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS ekip_documents (
 CREATE INDEX IF NOT EXISTS ekip_parent_idx ON ekip_documents(parent_path);
 ```
 
-İlk istekte tablo/indeks oluşturulur. Sonraki şema değişiklikleri için açık migration gerekir; oluşturma metnini değiştirmek mevcut tabloyu dönüştürmez. Sorgu değerleri parametreli SQL'dir. İşlev örneği başına havuz en fazla 3 bağlantıdır.
+İlk istekte tablo/indeks oluşturulur. Sonraki şema değişiklikleri için açık migration gerekir; oluşturma metnini değiştirmek mevcut tabloyu dönüştürmez. Sorgu değerleri parametreli SQL'dir. Sunucu süreci başına `pg` havuzu en fazla 10 bağlantıdır; bir transaction içindeki sorgular aynı bağlantıda sırayla çalışır.
 
 | Belge yolu | İçerik |
 | --- | --- |
@@ -116,14 +116,14 @@ CREATE INDEX IF NOT EXISTS ekip_parent_idx ON ekip_documents(parent_path);
 | `boards/{id}/meta/{nodeId}` | Bağımlılık, tekrar, ayar revision ve istek özeti |
 | `boards/{id}/comments/{id}` | Kart yorumu, yazarı, tarih ve silinme işareti |
 | `boards/{id}/events/{id}` | Toplantı, tutanak, kararlar ve revision |
-| `boards/{id}/files/{id}` | Blob yolu, boyut/tür, rezervasyon ve yükleme durumu |
+| `boards/{id}/files/{id}` | Dosya yolu (`DOSYA_KOKU` altında), boyut/tür, rezervasyon ve yükleme durumu |
 | `boards/{id}/audit/{id}` | Kim/ne/zaman hareketi |
 | `boards/{id}/snapshots/{revision}` | Gzip/Base64 organizasyon belgesi |
 | `boards/{id}/operations/{id}` | Kayıt isteği tekrarını tanıma |
 | `boards/{id}/notifications/{id}` | Üyeye özel bildirim |
 | `boards/{id}/completions/{id}` | Gerçek tamamlanma tarihi |
 | `system/storage`, `system/backup`, `system/maintenance` | Bütçe, son yedek ve günlük iş durumu |
-| `backups/{UTC-date}` | Blob yolu, SHA-256, boyut ve tarih |
+| `backups/{UTC-date}` | Yedek dosyasının yolu, SHA-256, boyut ve tarih |
 
 Yazma `SERIALIZABLE` transaction içindedir; serialization/deadlock için sınırlı yeniden deneme vardır. Transaction okumaları yazmalardan önce tamamlanır. Tek çalışmanın yedeği `REPEATABLE READ READ ONLY` ile tutarlı okunur; bütün çalışmalar için tek küresel an garanti edilmez.
 
@@ -142,7 +142,7 @@ Karakter karakter ortak metin yazımı ve canlı kişi mevcudiyeti yoktur. Çevr
 | Uç | Yöntem / davranış |
 | --- | --- |
 | `/api/workspace` | POST `{path, method, body}` ile çalışma işlemleri |
-| `/api/upload` | POST: yükleme izni ve imzalı Blob tamamlanma bildirimi |
+| `/api/upload?path=boards/{boardId}/{nodeId}/{fileId}` | PUT: rezervasyona birebir uyan ham dosya gövdesi; diske yazar ve kaydı `ready` yapar |
 | `/api/file?boardId=…&id=…` | GET: güncel üyelikten sonra özel dosya akışı |
 | `/api/backup?boardId=…&mode=metadata` | GET: yöneticiye `.json.gz` |
 | `/api/backup?boardId=…&mode=full` | GET: yöneticiye kayıt + mevcut dosyalar ZIP |
@@ -152,31 +152,29 @@ Workspace yolları `/me`, `/hub`, `/boards`, `/users`, `/directory`, `/invitatio
 
 ## Özel dosyalar
 
-Sunucu aktif düzenleyici/geçerli kart için boyutu bütçeye atomik ayırır. Yol `boards/{boardId}/{nodeId}/{fileId}`, rezervasyon 1 saattir. `uploadPresigned/handleUploadPresigned` yalnız bu yol/tür/boyut için 10 dakikalık izin verir. Dosya doğrudan Blob'a gider; işlev gövdesinden geçirilmez.
+Sunucu aktif düzenleyici/geçerli kart için boyutu bütçeye atomik ayırır. Yol `boards/{boardId}/{nodeId}/{fileId}`, rezervasyon 1 saattir. Tarayıcı dosyayı Firebase ID token'ıyla `PUT /api/upload?path=…` olarak gönderir. Sunucu üyeliği, `editor` yetkisini, rezervasyonun sahibini ve süresini, `Content-Type`'ın kayıttaki türe, bayt sayısının kayıttaki boyuta eşit olduğunu denetler; gövdeyi 10 MB sınırıyla diske akıtır ve kaydı aynı istekte `ready` yapar. Var olan dosyanın üzerine yazılmaz.
 
-Tamamlanma imzasını SDK denetler; sunucu gerçek boyut/türü, üyeliği ve kartı yeniden denetleyip `ready` yapar. İstemci tamamlamayı tekrar güvenle isteyebilir. İndirme her seferinde üyelik denetler; Blob herkese açık yapılmaz.
-
-Sunucu Blob erişimi bağlı `BLOB_STORE_ID` ve Vercel OIDC ile sağlanır; uzun ömürlü `BLOB_READ_WRITE_TOKEN` gerekmez. PDF, belirtilen Office türleri, ZIP, TXT/CSV, PNG/JPEG/WebP kabul edilir. HTML/SVG kabul edilmez. MIME kontrolü antivirüs taraması değildir; dosya indirme eki ve `nosniff` ile sunulur.
+İndirme her seferinde üyelik denetler; dosyalar statik olarak sunulmaz. Disk düzeni, yan dosya (`<yol>.meta.json`: tür, boyut, yükleme tarihi, SHA-256) ve atomik yazma [sunucu/README.md](sunucu/README.md) içindedir. Yollar Vercel Blob dönemindekiyle aynıdır; veri tabanındaki kayıtlar değişmeden kullanılır. PDF, belirtilen Office türleri, ZIP, TXT/CSV, PNG/JPEG/WebP kabul edilir. HTML/SVG kabul edilmez. MIME kontrolü antivirüs taraması değildir; dosya indirme eki ve `nosniff` ile sunulur.
 
 Kaldırılan dosya önce işaretlenir. Günlük iş 7 günden eski kaldırılmış dosyaları ve süresi geçmiş yarım yüklemeleri fiziksel silip bütçeyi serbest bırakır; bir çalışmada en fazla 100 dosya temizlenir. Bu temizlikten sonra eski dosya bağlantısının çalışacağı garanti edilmez.
 
 ## Ücretsiz kapasite
 
-Firebase Spark, Vercel Hobby ve Neon Free seçilir; ücretli plan/faturalandırma açılmaz. 10 Ekim 2026 kurulum ekranı Neon için proje başına 1 GB / 100 CU-saat, Blob Hobby için 1 GB alan / 10 GB aktarım gösteriyordu. Güncel Usage/Plan sayfası belirleyicidir; ücretsiz hizmet sınırsız değildir.
+Firebase Spark ücretsiz kalır. Veri tabanı ve dosyalar VPS'tedir; üst sınır sunucu diskidir. Uygulamadaki sınırlar Vercel döneminden aynen korunur.
 
 | Önlem/sınır | Amaç |
 | --- | --- |
 | Belge 750.000 UTF-8 bayt, 2.000 kart, 60 seviye | Kayıt ve sürüm büyümesini sınırlar |
 | Kart 500 kontrol adımı, 100 bağlantı, 30 etiket | Kontrolsüz içerik büyümesini engeller |
-| Dosya 10 MB; toplam rezervasyon 750 MiB | Blob'da yedek/temizlik payı bırakır |
+| Dosya 10 MB; toplam rezervasyon 750 MiB | Diskte yedek/temizlik payı bırakır |
 | Yedek toplam 100 MiB, tek gzip 12 MiB | Ana dosya alanını korur |
 | İlk sürüm + son 30 sıkıştırılmış sürüm | Her düzenlemede sınırsız tam kopya biriktirmez |
 | Son 7 değişen günlük kayıt yedeği | Değişmeyen veriyi tekrar yazmaz |
 | Tam ZIP dosyaları 100 MiB; günlük yedek 100 çalışma | İşlev/indirme hacmini sınırlar |
 | Toplu kayıt, görünürlük ve kısa önbellek | API/SQL hesaplama yükünü azaltır |
-| GitHub'da günde tek, en fazla 5 dakikalık bakım işi | Vercel'e sadece bakım isteği; özel deponun Actions dakika kotası ayrıca izlenir |
+| GitHub'da günde tek, en fazla 5 dakikalık bakım işi | Sunucuya yalnız bakım isteği; özel deponun Actions dakika kotası ayrıca izlenir |
 
-30 günden eski işlem kimlikleri ve okunmuş bildirimler bakımda sınırlı partilerle temizlenir. Hareketler, yorumlar, toplantılar ve tamamlanmalar topluca otomatik silinmez; büyümeleri izlenmelidir. PostgreSQL toplam boyutu için uygulamada kesin küresel alan kotası yoktur; sağlayıcı kotası ve kullanım takibi gerekir. Kota aşımı ücretli plana geçme talimatı değildir.
+30 günden eski işlem kimlikleri ve okunmuş bildirimler bakımda sınırlı partilerle temizlenir. Hareketler, yorumlar, toplantılar ve tamamlanmalar topluca otomatik silinmez; büyümeleri izlenmelidir. PostgreSQL toplam boyutu için uygulamada kesin küresel alan kotası yoktur; sunucu diskinin doluluğu izlenmelidir. Kota aşımı ücretli plana geçme talimatı değildir.
 
 ## Yedek ve geri yükleme
 
@@ -184,65 +182,50 @@ Firebase Spark, Vercel Hobby ve Neon Free seçilir; ücretli plan/faturalandırm
 2. **Kayıt yedeği:** `backups/{date}/{sha256}.json.gz` veya yönetici indirmesi. Güncel belge, meta, yorum, toplantı, dosya referansı, tamamlanmalar ve son 100 hareketi içerir. Otomatik toplu yedekte ekip profilleri de vardır. Parola/token, eski sürümler, davetler ve bütün eski hareketler kapsam dışıdır.
 3. **Tam ZIP:** `workspace.json` + mevcut, kaldırılmamış dosyaların gerçek baytları. Günlük otomatik yedek dosyaları her gün çoğaltmaz.
 
-Değişiklik özeti aynıysa yeni Blob yazılmaz. Yeni yedek ve metadata başarıyla kaydedilmeden eskiler budanmaz. Son 7 **farklı günlük kopya** tutulur; veri değişmiyorsa 7 takvim gününde son iyi kopya silinmez. Günlük anahtar UTC, görev/rapor tarihleri Türkiye saatidir.
+Değişiklik özeti aynıysa yeni yedek dosyası yazılmaz. Yeni yedek ve metadata başarıyla kaydedilmeden eskiler budanmaz. Son 7 **farklı günlük kopya** tutulur; veri değişmiyorsa 7 takvim gününde son iyi kopya silinmez. Günlük anahtar UTC, görev/rapor tarihleri Türkiye saatidir.
 
 Felaket kurtarma akışı:
 
-1. Yazmayı durdurun, eldeki veriyi ayrıca kopyalayın; yeni izole PostgreSQL/özel Blob ortamında deneyin.
+1. Yazmayı durdurun, eldeki veriyi ayrıca kopyalayın; yeni izole PostgreSQL veri tabanında ve ayrı bir `DOSYA_KOKU` klasöründe deneyin.
 2. Gzip/ZIP açın; `format=birlikte-iyilik-backup`, `version=1`, proje ve SHA-256/JSON bütünlüğünü kontrol edin. ZIP'te dosya baytlarını da kontrol edin.
 3. Organizasyon belgesi JSON aktarımıyla yeni çalışmaya alınabilir; bu diğer koleksiyonları ve üyelikleri kendiliğinden taşımaz.
-4. Tam kayıt kurtarma için geliştirici yol modeline göre kontrollü import/migration hazırlamalıdır. Çalışma/alt kayıt/Blob yolları ve Firebase UID'leri birlikte eşlenir. Tam sistem yedeğini tek tuşla içeri alan ekran bu sürümde yoktur.
-5. Dosyaları özel Blob'a koyup boyut/türü doğrulayın. Firebase kullanıcıları ayrıca yönetilir; Auth projesi değişirse UID eşleştirmesi gerekir.
+4. Tam kayıt kurtarma için geliştirici yol modeline göre kontrollü import/migration hazırlamalıdır. Çalışma/alt kayıt/dosya yolları ve Firebase UID'leri birlikte eşlenir. Tam sistem yedeğini tek tuşla içeri alan ekran bu sürümde yoktur.
+5. Dosyaları `sunucu/tasima/dosyalari-al.mjs` ile `DOSYA_KOKU` altına koyun; betik boyut, SHA-256 ve veri tabanı referanslarını doğrular. Firebase kullanıcıları ayrıca yönetilir; Auth projesi değişirse UID eşleştirmesi gerekir.
 6. İzole ortamda roller, kayıt, indirme ve yedekleri test edip canlı bağlantıyı değiştirin.
 
-Yedekler özel ekip içeriği ve ad/e-posta içerebilir; GitHub/public Blob'a koymayın. Blob hesabının kaybında aynı hesap içindeki kopya yeterli değildir. Yönetici dönemsel tam ZIP'i kurumun başka, erişimi sınırlı konumunda saklamalıdır.
+Yedekler özel ekip içeriği ve ad/e-posta içerebilir; GitHub'a ya da herkese açık bir yere koymayın. Sunucu kaybında aynı diskteki kopya yeterli değildir. Yönetici dönemsel tam ZIP'i kurumun başka, erişimi sınırlı konumunda saklamalıdır.
 
 ## Ortam değişkenleri
 
+Tam liste ve açıklamalar: [sunucu/ORTAM.md](sunucu/ORTAM.md). Sunucuda `/etc/birlikte/ekip.env` dosyasındadır.
+
 | Değişken | Kaynağı/kapsamı |
 | --- | --- |
-| `DATABASE_URL` | Neon bağlantısı ekler; yalnız Production, gizli |
-| `BLOB_STORE_ID` | Özel Blob bağlantısı; yalnız Production |
-| `BLOB_WEBHOOK_PUBLIC_KEY` | Blob imza doğrulama anahtarı; public key |
-| `VERCEL_OIDC_TOKEN`, `VERCEL_ENV` | Vercel çalışma ortamı; elle kopyalanmaz |
+| `PORT`, `HOST` | `3004`, `127.0.0.1` |
+| `APP_ENV` | `production` ya da `test` |
+| `DATABASE_URL` | `postgresql:///ekip?host=/var/run/postgresql`; şifre yok, servis kullanıcısıyla bağlanır |
+| `DOSYA_KOKU` | `/var/lib/ekip/dosyalar`; servisin yazabildiği tek klasör |
+| `SURUM` | Yayın betiği yazar; `/__saglik` yanıtında görünür |
 | `DAL_LOCAL_API`, `FIREBASE_AUTH_EMULATOR_HOST` | Yalnız izole yerel API testleri |
 | `DAL_EMULATORS` | Yalnız eski yerel Firebase arayüz build'i |
 
-Neon başka `PG*/POSTGRES_*` değişkenleri ekleyebilir; kod yalnız `DATABASE_URL` kullanır. Firebase web API key'i public SDK ayarıdır, yönetici anahtarı değildir. Veritabanı parolası, Vercel tokenı, hizmet hesabı özel anahtarı ve gerçek ekip yedeğini kaynak/build/tarayıcı yapılandırmasına yazmayın.
+`VERCEL`, `VERCEL_ENV`, `VERCEL_OIDC_TOKEN`, `BLOB_STORE_ID`, `BLOB_WEBHOOK_PUBLIC_KEY` ve Neon'un `PG*/POSTGRES_*` değişkenleri artık okunmaz. Firebase web API key'i public SDK ayarıdır, yönetici anahtarı değildir. Veritabanı parolası, Vercel tokenı, hizmet hesabı özel anahtarı ve gerçek ekip yedeğini kaynak/build/tarayıcı yapılandırmasına yazmayın.
 
 ## Yayın ve günlük bakım
 
-Ekip deposu 12 Ekim 2026’da kullanıcının açık onayıyla **public** oldu; depo sahibi görünürlük değişikliğini yaptı ve GitHub API üzerinden doğrulandı. Commit/push hesabı **augrclk**, yayın hesabı **birlikteiyilikakademi-8992** olarak korunur. Yerleşik GitHub–Vercel bağlantısı `main` push’unu Production yayınına dönüştürür. Yayın tokenı isteyen ek Actions işi ve CLI scripti kaldırıldı; test ve günlük OIDC bakım işleri korunur. GitHub test işi yayın önünde bir kapı değildir; Vercel kendi build kontrolünü çalıştırır. Bu değişiklik yalnız kaynak görünürlüğüdür; Firebase Auth, üyelik/rol denetimi, Neon kayıtları ve özel Blob erişimi korunur. Akış [docs/OTOMATIK_YAYIN.md](docs/OTOMATIK_YAYIN.md), gerçek commit/yayın kanıtı **DOĞRULAMA.md** içindedir.
+Ekip deposu 12 Ekim 2026’da kullanıcının açık onayıyla **public** oldu. Commit/push hesabı **augrclk** olarak korunur. Vercel dönemindeki yayın akışı ve kanıtları [docs/OTOMATIK_YAYIN.md](docs/OTOMATIK_YAYIN.md) ile **DOĞRULAMA.md** içinde tarihçe olarak durur.
 
-Framework `Other`, Node `22.x`, install `corepack pnpm install --frozen-lockfile`, build `pnpm test && pnpm build`, çıktı `dist`. `api/*.js` Node.js işlevi, bölge `fra1`, süre 60 saniye. SPA rewrite `/api` yollarını kapsamamalıdır. `.vercel/project.json` içindeki açık proje/takım kimliklerini yukarıdaki değerlerle karşılaştırın. CLI kaynağı gönderirken `.git`, `.env*`, yerel kimlik ve emülatör verileri dışarıda tutulur; GitHub commitleri `augrclk` olarak kalır.
+VPS'e yayını `.github/workflows/sunucu-yayin.yml` yapar. `main`'e her push'ta Node 22 ile `corepack pnpm install --frozen-lockfile`, `pnpm test`, `pnpm test:api` ve `pnpm build` çalışır; biri başarısızsa yayın yapılmaz. `sunucu/surum-hazirla.mjs` sürüm klasörünü (`dist/`, `api/`, `server/`, gereken `web/` modelleri, `sunucu/`, `vercel.json`, yalnız üretim bağımlılıkları) hazırlar ve içinde bütün işleyicileri yükleyip dener. Klasör `rsync -rlc --delete --link-dest=/srv/ekip/simdiki/` ile `deploy@<sunucu>:/srv/ekip/gelen/<sha>/` adresine gider. Ardından `ssh deploy@<sunucu> sudo /usr/local/bin/birlikte-yayinla ekip <sha>` sürümü yerine koyar, servisi yeniden başlatır ve `/__saglik`'i bekler; sağlıksızsa önceki sürüme döner. Sırlar: `SUNUCU_SSH_ANAHTARI`, `SUNUCU_BILINEN_HOST`, `SUNUCU_ADRESI`. İş elle de (**Run workflow**) başlatılabilir.
 
-GitHub test akışı model testleri, Auth/PGlite API testleri ve build çalıştırır; canlı anahtar kullanmaz. Native Vercel yayını GitHub testlerini kendiliğinden beklemez; bu yüzden build içinde model testleri vardır. Dal koruması/review ayrı yönetilir. Şirket CLI oturum bilgilerini CI'a kopyalamayın. Daha sonra özel CI yayını kurulursa yönetici sınırlı yayın anahtarını doğrudan CI secret alanında yapılandırır; anahtar kaynak koduna veya dokümana girmez.
+Sunucuda `/srv/ekip/surumler/<sha>/` çalışmaya hazır sürüm, `/srv/ekip/simdiki` çalışan sürüme bağlantı, `/etc/birlikte/ekip.env` ortam dosyasıdır. Servis `birlikte@ekip`, kullanıcı `ekip`; yalnız `/var/lib/ekip` yazılabilir. Caddy HTTPS, HSTS, sıkıştırma ve bakım modunu yönetir (`/etc/caddy/bakim-acik`).
 
-Manuel yayın için test edilmiş, commit edilmiş kaynağı `.git` taşımadan ayrı geçici klasöre çıkarın. Bu bir kaynak dışa aktarımıdır; commit yazarı `augrclk` olarak kalır. Yayını şirket sahibi hesabı yapar; kaynak SHA'sı Vercel metadata'sında tutulur:
+Vercel'in GitHub bağlantısı açık kaldıkça `main` push'u Vercel'de de derlenir; bu dalla birlikte Vercel API'si `APP_ENV` ve `DOSYA_KOKU` olmadan çalışmaz. Dal, geçiş gecesi Vercel'in Git bağlantısı kesildikten sonra birleştirilir. Alan adı Firebase authorized domains listesinde kalmalıdır.
 
-```sh
-# Testleri geçen kaynak checkout'u içinde; GitHub işlemleri augrclk hesabıyla:
-gh api user --jq .login
-git push origin main
-
-# Vercel oturumu şirket hesabı olmalı. IDs'yi yukarıdaki değerlerle karşılaştırın.
-vercel whoami
-releaseDir="$(mktemp -d)"
-releaseSha="$(git rev-parse HEAD)"
-git archive HEAD | tar -x -C "$releaseDir"
-vercel --cwd "$releaseDir" link --yes --project birlikte-iyilik-ekip --scope birlikteiyilikakademi-8992s-projects
-vercel --cwd "$releaseDir" deploy --prod --yes --meta "sourceCommit=$releaseSha" --scope birlikteiyilikakademi-8992s-projects
-```
-
-Kurulumda CLI `63.1.2` kullanıldı. Birden fazla hesap varsa CLI'ın `--global-config <yalnız-şirket-oturum-klasörü>` seçeneğini komutlara ekleyin; kimlik dosyalarını okumayın/kopyalamayın. `.env*` hiçbir kaynak dışa aktarımına veya GitHub'a girmemeli. Yeni yayında doğru şirket, `sourceCommit`, Ready ve `ekip.birlikteiyilik.com` eşlemesini doğrulayın. GitHub günlük bakım işi kaynak yayını yapmaz.
-
-Alan adı şirket Vercel projesinde ve Firebase authorized domains listesinde olmalıdır. Sahiplik TXT, mevcut yönlendirme ve ana sitenin DNS kayıtlarını birlikte koruyun. Sahip/proje değişirse doğrulama değeri değişebilir; eski değeri ezbere kopyalamayın.
-
-`.github/workflows/maintenance.yml` günlük `/api/maintenance` çağrısını `17 5 * * *` UTC tanımlar: Türkiye saatiyle yaklaşık 08.17. GitHub zamanlayıcısı gecikebilir; kesin dakika garantisi yoktur. Actions işi `id-token: write` ile sadece o çalıştırma için GitHub'ın imzaladığı kısa ömürlü OIDC kimliği alır. Elle `CRON_SECRET` eklenmez; `vercel.json` içinde ayrı bir cron yoktur.
+`.github/workflows/maintenance.yml` günlük `/api/maintenance` çağrısını `17 5 * * *` UTC tanımlar: Türkiye saatiyle yaklaşık 08.17. GitHub zamanlayıcısı gecikebilir; kesin dakika garantisi yoktur. Actions işi `id-token: write` ile sadece o çalıştırma için GitHub'ın imzaladığı kısa ömürlü OIDC kimliği alır. Elle `CRON_SECRET` eklenmez; sunucuda ayrı bir cron yoktur. İstek Caddy üzerinden gelir; bakım modu açıkken 503 alır.
 
 API, RS256 imzasını GitHub'ın sabit JWKS adresiyle doğrular. Issuer `https://token.actions.githubusercontent.com`, audience `https://ekip.birlikteiyilik.com/api/maintenance`, en fazla 5 dakikalık kimlik yaşı gerekir. Depo adı yanında değişmez depo kimliği `1413149491`, sahibi `276585485`, `refs/heads/main`, tam `maintenance.yml@refs/heads/main` iş dosyası ve yalnız `schedule`/`workflow_dispatch` olayları denetlenir. Fork, PR ve başka iş dosyaları bakım yapamaz. Yeni kimlik formatındaki değişmez ID'li subject ve önceki subject biçimi desteklenir; ID kontrolleri ikisinde de zorunludur.
 
-Kimlik doğrulaması olmayan GET `401`, yanlış depo/dal/iş `403` döner. Tekrar/son tarih bildirimleri, yedek, geçmiş budama ve dosya temizliği günlük işte yapılır. Tamamlanan günlük iş tekrar çalışmaz; başarısız iş yeniden denenebilir. Firebase ile doğrulanmış kurum yöneticisi POST ile bakımı ayrıca çalıştırabilir. Vercel Logs, GitHub bakım işinin sonucu, `system/maintenance` ve `system/backup` üzerinden izleyin. `failed` eski iyi yedeğin silindiği anlamına gelmez. Süre/kota sorununda hacmi azaltıp yeniden test edin; ücretli plana sessiz geçmeyin.
+Kimlik doğrulaması olmayan GET `401`, yanlış depo/dal/iş `403` döner. Tekrar/son tarih bildirimleri, yedek, geçmiş budama ve dosya temizliği günlük işte yapılır. Tamamlanan günlük iş tekrar çalışmaz; başarısız iş yeniden denenebilir. Firebase ile doğrulanmış kurum yöneticisi POST ile bakımı ayrıca çalıştırabilir. `journalctl -u birlikte@ekip`, GitHub bakım işinin sonucu, `system/maintenance` ve `system/backup` üzerinden izleyin. `failed` eski iyi yedeğin silindiği anlamına gelmez. Süre/kota sorununda hacmi azaltıp yeniden test edin; ücretli plana sessiz geçmeyin.
 
 ## Yerel geliştirme ve test
 
@@ -253,9 +236,11 @@ pnpm test
 pnpm test:api
 pnpm build
 pnpm preview
+# Node sunucusu (yerel PostgreSQL ile): sunucu/README.md
+PORT=3004 APP_ENV=test DOSYA_KOKU=/tmp/ekip-dosyalar DATABASE_URL='postgresql:///ekip?host=/tmp' pnpm start
 ```
 
-API testleri gerçek Auth emülatörü ve PGlite PostgreSQL sorgu motoruyla çalışır. Blob adaptörü bellektedir. Bakım kimliği testleri çalışma sırasında üretilmiş gerçek RS256 anahtarıyla imzalı kimliklerin depo/dal/süre/imza kontrollerini sınar. Gerçek GitHub iş kimliği, Vercel OIDC, Blob callback'i, Neon ağ bağlantısı ve DNS canlı uçtan uca test ister. PGlite test havuzu bağlantıları sıraya koyar; canlı Neon transaction yarışlarının tam yük testi değildir.
+API testleri gerçek Auth emülatörü ve PGlite PostgreSQL sorgu motoruyla çalışır; bu testlerde dosya adaptörü bellektedir. `sunucu/test/` testleri gerçek disk adaptörünü, yükleme/indirme/ZIP akışını, sunucu yönlendirmesini, `vercel.json` başlıklarını ve dosya taşıma betiğini PGlite ve geçici klasörle sınar. Bakım kimliği testleri çalışma sırasında üretilmiş gerçek RS256 anahtarıyla imzalı kimliklerin depo/dal/süre/imza kontrollerini sınar. Gerçek GitHub iş kimliği, Caddy ve DNS canlı uçtan uca test ister. PGlite test havuzu bağlantıları sıraya koyar; gerçek PostgreSQL üzerindeki transaction yarışlarının tam yük testi değildir.
 
 `preview` statik ekranlar içindir. Eski tam tarayıcı emülatörü Node 22 + Java 21 ile:
 
@@ -271,10 +256,10 @@ Site `http://localhost:5500`; örnek hesap `admin@example.test`, parola `Test-on
 ## Devralma ve bilinen sınırlar
 
 - Değişiklikten önce doğrulama belgesini okuyun; kurulu kaynak ile test edilmiş akışı ayırın.
-- Test/build sonrası `augrclk` ile doğru depoya gönderin; şirket Vercel dağıtımının SHA/Ready durumunu kontrol edin.
+- Test/build sonrası `augrclk` ile doğru depoya gönderin; **Ekip sunucu yayını** işinin geçtiğini ve `/__saglik` yanıtındaki `surum` değerini kontrol edin.
 - İki kullanıcıyla alan birleştirme/çakışma ve yenileme sonrası kaydı deneyin.
 - Görüntüleyicinin yazamadığını, çıkarılan/pasif hesabın dosya indiremediğini kontrol edin.
-- Günlük iş, son iyi yedek ve Blob/Neon/Functions kotalarını izleyin; izole geri yükleme provası yapın.
+- Günlük iş, son iyi yedek, sunucu diski ve PostgreSQL boyutunu izleyin; izole geri yükleme provası yapın.
 - API/şema değişince bu belge, README ve doğrulama kaydını birlikte güncelleyin.
 
 E-posta/push bildirim, çift yönlü takvim, çevrimdışı ortak kayıt, karakter seviyesinde ortak metin, canlı kişi mevcudiyeti, antivirüs ve tek tuş tam sistem import yoktur. Ücretsiz kapasitenin yetmesi kullanım ve dosya hacmine bağlıdır.
@@ -282,11 +267,10 @@ E-posta/push bildirim, çift yönlü takvim, çevrimdışı ortak kayıt, karakt
 ## Resmî servis belgeleri
 
 - [Firebase ID token doğrulama](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
-- [Vercel Blob SDK/presigned yükleme](https://vercel.com/docs/vercel-blob/using-blob-sdk)
-- [Blob kullanım ve kota](https://vercel.com/docs/vercel-blob/usage-and-pricing)
 - [GitHub Actions OIDC](https://docs.github.com/en/actions/reference/security/oidc)
-- [Vercel özel depo/ekip yayın kuralları](https://vercel.com/docs/deployments/troubleshoot-project-collaboration)
-- [Neon serverless driver](https://neon.com/docs/serverless/serverless-driver)
+- [node-postgres (pg)](https://node-postgres.com/)
+- [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+- [Vercel yönlendirme kaynak deseni](https://vercel.com/docs/project-configuration#rewrites) (`vercel.json` kuralları için)
 
 ## Görsel dil ve düzenlenebilir örnek seti
 
@@ -340,7 +324,7 @@ Yapı slaytı gerçek kök ve en fazla dört doğrudan alanı bağlı SVG kartla
 
 İş sahiplerini gizlemek kişi slaytını kaldırır ve sıradaki işler üzerindeki sorumlu alanlarını boşaltır. Bu seçenek genel metindeki bütün özel isimleri redakte eden bir sistem değildir; proje adı ve amaç metni korunur. E-posta, telefon, serbest notlar, yorumlar, dosyalar, hesap UID’si veya token üretilecek slaytlara taşınmaz. Gizleme yeniden hazırlama ile yapılır; kaynak kayıt değişmez.
 
-Sunum bir **anlık kayıt özeti** olarak kalır; canlı düzenleme, PPTX/PDF dışa aktarımı veya linkle paylaşma bu sürümün parçası değildir. Yeniden açmak güncel kayıttan yeniden üretir. Sunum açıkken hub poll’u durur; ek arka plan okuması, sunum tablosu, Blob dosyası, AI API veya abonelik yoktur. Kısa slayt girişi ve grafik dolumu WAAPI kullanır; azaltılmış hareket ve gizli sekme durumları desteklenir. Model testleri sayım/sıralama, sınırlı içerik, kaynak değişmezliği, özel alan dışlama, isim gizleme, boş/tamamlanan proje ve bağımsız kontrol listesi sayımını kapsar.
+Sunum bir **anlık kayıt özeti** olarak kalır; canlı düzenleme, PPTX/PDF dışa aktarımı veya linkle paylaşma bu sürümün parçası değildir. Yeniden açmak güncel kayıttan yeniden üretir. Sunum açıkken hub poll’u durur; ek arka plan okuması, sunum tablosu, ayrı depolama dosyası, AI API veya abonelik yoktur. Kısa slayt girişi ve grafik dolumu WAAPI kullanır; azaltılmış hareket ve gizli sekme durumları desteklenir. Model testleri sayım/sıralama, sınırlı içerik, kaynak değişmezliği, özel alan dışlama, isim gizleme, boş/tamamlanan proje ve bağımsız kontrol listesi sayımını kapsar.
 
 
 ## Şema kartlarının otomatik iş ilerlemesi — 12 Ekim 2026
@@ -377,11 +361,11 @@ Profil sağ üstteki ad/fotoğraf düğmesinden; telefonda ana menünün altınd
 
 `web/profile.js` JPEG/PNG/WebP kaynağını tarayıcı içinde ortadan kare kırpar ve 512×512 JPEG'e çevirir. Seçim sınırı 10 MB, kaydedilecek avatar sınırı 512 KB'dır. Kalite önce .92, gerekirse .84/.75/.65 kullanılır. Kullanıcı kaydetmeden önce önizlemeyi görür; özgün büyük dosya, dosya adı ve fotoğraf metadatası sunucuya taşınmaz. İlk 32 KB önerisi kullanıcı isteğiyle yükseltildi. Ad-soyad otomatik doldurma ve 16 px mobil form alanları vardır. Parola yenileme ayrı açılır alanda kalır.
 
-`server/profile.cjs` isim, boyut, kanonik base64, MIME/imza ve en fazla 768×768 boyutunu denetler; SVG/uzak URL kabul etmez. Bu kontrol tam bir raster çözümleyici değildir; tarayıcı seçilen resmi çözümleyip yeniden kodlar. `server/storage.cjs/saveAvatar` mevcut **Private Blob** alanına `avatars/<uid>/<içerik sürümü>` yazar. Neon'da yalnız isim ve fotoğraf metadata/referansı tutulur, base64 fotoğraf saklanmaz. Fotoğraf bytes'ı `GET /profile-photos/:uid` ile kimlik doğrulamasından sonra okunur; kullanıcı kendisini, kurum yöneticisi aktif üyeyi, diğer üyeler yalnız ortak çalışmadaki aktif kişinin fotoğrafını okuyabilir. Genel dizin/hub yanıtları yalnız fotoğraf sürümü taşır, byte veya Blob URL'si taşımaz.
+`server/profile.cjs` isim, boyut, kanonik base64, MIME/imza ve en fazla 768×768 boyutunu denetler; SVG/uzak URL kabul etmez. Bu kontrol tam bir raster çözümleyici değildir; tarayıcı seçilen resmi çözümleyip yeniden kodlar. `server/storage.cjs/saveAvatar` sunucu diskine (`DOSYA_KOKU`) `avatars/<uid>/<içerik sürümü>` yazar. PostgreSQL'de yalnız isim ve fotoğraf metadata/referansı tutulur, base64 fotoğraf saklanmaz. Fotoğraf bytes'ı `GET /profile-photos/:uid` ile kimlik doğrulamasından sonra okunur; kullanıcı kendisini, kurum yöneticisi aktif üyeyi, diğer üyeler yalnız ortak çalışmadaki aktif kişinin fotoğrafını okuyabilir. Genel dizin/hub yanıtları yalnız fotoğraf sürümü taşır, byte veya dosya yolu taşımaz.
 
-Fotoğraf alanı 50 MB ayrı bütçeyle sınırlıdır; dosya 750 MB ve yedek 100 MB bütçelerine eklenir. Kişi başına günde en fazla sekiz farklı fotoğraf yüklenebilir; aynı içerik tekrarında yeni nesne/kota oluşturulmaz. Kayıt tamamlanmadan önce byte rezervasyonu yapılır. Kesilen yükleme bir saat sonrasında, değiştirilen/kaldırılan fotoğraf yedi günlük yedek saklama süresi sonrasında temizlenir. Günlük bakım geçerli fotoğrafı silmez, yeniden seçilen sürüm için kısa rezervasyon tutar; Blob silinmeden önce kota serbest bırakılmaz. Bakım hatasında kayıt/kota korunur. Yeni Cron, ücretli plan veya Blob anahtarı kurulmaz.
+Fotoğraf alanı 50 MB ayrı bütçeyle sınırlıdır; dosya 750 MB ve yedek 100 MB bütçelerine eklenir. Kişi başına günde en fazla sekiz farklı fotoğraf yüklenebilir; aynı içerik tekrarında yeni nesne/kota oluşturulmaz. Kayıt tamamlanmadan önce byte rezervasyonu yapılır. Kesilen yükleme bir saat sonrasında, değiştirilen/kaldırılan fotoğraf yedi günlük yedek saklama süresi sonrasında temizlenir. Günlük bakım geçerli fotoğrafı silmez, yeniden seçilen sürüm için kısa rezervasyon tutar; Dosya silinmeden önce kota serbest bırakılmaz. Bakım hatasında kayıt/kota korunur.
 
-Günlük yedek kullanıcı ve geçerli `profilePhotos` metadata kayıtlarını içerir. Profil fotoğrafının fiziksel byte'ları özel Blob'da kalır; board'a ait Tam ZIP fotoğrafları içermez. Referans geri yüklerken aynı Blob nesnelerinin mevcut olması gerekir; bu turda bütün sistem/felaket kurtarma provası yapılmadı. Eski fotoğraf referanslarının yedi günlük saklama sınırı vardır.
+Günlük yedek kullanıcı ve geçerli `profilePhotos` metadata kayıtlarını içerir. Profil fotoğrafının fiziksel byte'ları sunucu diskinde kalır; board'a ait Tam ZIP fotoğrafları içermez. Referans geri yüklerken aynı dosyaların mevcut olması gerekir; bu turda bütün sistem/felaket kurtarma provası yapılmadı. Eski fotoğraf referanslarının yedi günlük saklama sınırı vardır.
 
 Avatar istemcisi yalnız görünür fotoğrafları, en fazla üç eşzamanlı istekle yükler. Cache yalnız açık sekmenin belleğinde, en fazla 24 görüntü / 12 MB'dır; tarayıcı localStorage/sessionStorage'a gerçek profil fotoğrafı yazılmaz. Yetki/eksik fotoğraf hatası aynı sürümde tekrar döngüsü yaratmaz; harfli avatar yedeği korunur. Kaynak QA adaptörü yalnız `work/` altında kalır.
 
@@ -477,6 +461,6 @@ Zaman çizelgesi sekmesi kaldırıldı; eski `mode=timeline` bağlantıları `ca
 
 ## 24 Ekim 2026 — doğrudan atama ve iş devri
 
-Güncel kullanım ve erişim kuralları: [İş atama ve devir](docs/IS_ATAMA_VE_DEVIR.md). Projeye ayrı kişi eklemek gerekmez; yönetici aktif bir sorumlu seçince proje düzenleme erişimi aynı transaction içinde açılır. `members` erişimi olanları, `assignees` seçilebilecek kişileri taşır; normal editörler yalnız mevcut proje üyelerini görür. Projesiz işin devri `server/task-transfer.cjs` üzerinden iki kişinin özel listeleri arasında sadece ilgili dalı taşır. `transferred` kayıtları eski snapshot/istemci taslağının devredilen işi yeniden üretmesini engeller. Blob baytları çoğaltılmaz; tek dosya metadata kaydı yeni listeye taşınır. Yetki denetimi yeni metadata konumunu esas alır.
+Güncel kullanım ve erişim kuralları: [İş atama ve devir](docs/IS_ATAMA_VE_DEVIR.md). Projeye ayrı kişi eklemek gerekmez; yönetici aktif bir sorumlu seçince proje düzenleme erişimi aynı transaction içinde açılır. `members` erişimi olanları, `assignees` seçilebilecek kişileri taşır; normal editörler yalnız mevcut proje üyelerini görür. Projesiz işin devri `server/task-transfer.cjs` üzerinden iki kişinin özel listeleri arasında sadece ilgili dalı taşır. `transferred` kayıtları eski snapshot/istemci taslağının devredilen işi yeniden üretmesini engeller. Dosya baytları çoğaltılmaz; tek dosya metadata kaydı yeni listeye taşınır. Yetki denetimi yeni metadata konumunu esas alır.
 
 Güvenlik paket taraması sıfır bildirime indi; CI bütün seviyelerdeki açıklar için başarısız olur. Yamalı transitive paketlerin uyumluluğu `tests/dependency-compat.test.cjs` ile korunur. Ayrıntılar [güvenlik incelemesinde](docs/GUVENLIK_INCELEMESI_2026-10-24.md).

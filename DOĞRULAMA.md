@@ -346,3 +346,13 @@ Son tercih doğrultusunda gezinme üst çubuğa taşındı. Masaüstünde 58 px;
 - Masaüstü ve telefon rehber görüntüleri güncellendi. Gerçek üye/proje/görev kayıtlarına yazılmadı.
 
 - Yayın commit'i `8af5572`, push hesabı `augrclk`; GitHub Ekip testleri `39292142150`: success. Şirket Vercel yayını `7hivraX1LbteLY6AGs4fQssJKe7x`. Canlı HTML, dashboard, motion, night-ui ve iki rehber görseli HTTP 200 verdi; altı SHA-256 üretim derlemesiyle eşleşti.
+
+## 28 Kasım 2026: VPS geçişi, yerel doğrulama (`vps-gecis` dalı)
+
+Bu kayıt yalnız yerel denemeleri anlatır. Sunucuya yayın, DNS değişikliği ve gerçek veri taşıması henüz yapılmadı.
+
+- Neon sürücüsü yerine `pg` 8.23.1, Vercel Blob yerine `server/disk-storage.cjs`, imzalı Blob yüklemesi yerine kimliği doğrulanmış `PUT /api/upload`. `VERCEL`/`VERCEL_ENV` denetimleri `APP_ENV` ile değişti. `sunucu/server.mjs` API'yi, `dist/` klasörünü `vercel.json` kurallarıyla ve `/__saglik`'i sunar.
+- Node 22.23.5 ile `pnpm test`: 175 test geçti (146 eski + 29 yeni sunucu, disk, yükleme ve taşıma testi). `pnpm test:api`: 25 test geçti. Devir testi 30 Ekim tarihli tekrar kuralı geçmişte kaldığı için `main`'de de başarısızdı; test artık çalışmanın güncel revision'ını okuyor.
+- `pnpm build` başarılı; `firebase-client.js` 244 KB'tan 142 KB'a indi (Blob istemcisi çıktı), önbellek anahtarı `?v=20261128-sunucu`.
+- Sürüm klasörü (`sunucu/surum-hazirla.mjs`) 6,8 MB; üretim bağımlılıkları 2,1 MB. Klasörden açılan sunucu, geçici bir PostgreSQL 18.7 kümesine unix soketiyle bağlanarak denendi: sağlık 200, SPA ve başlıklar, oturumsuz API 401, `SIGTERM` ile 0 kodlu çıkış. Aynı veri tabanında yerel imzalı token'larla çalışma oluşturma, eşzamanlı kayıt, 200 KB yükleme, indirme, tam ZIP, günlük bakım ve profil fotoğrafı akışı geçti.
+- `dosyalari-al.mjs` aynı veri tabanına karşı önce `--kuru`, sonra gerçek çalıştı: 3 dosya kopyalandı, 5 veri tabanı yolu doğrulandı, kopya yan dosyalarıyla birlikte kaynağıyla birebir aynı çıktı. `pg_dump` ve geri yükleme sonrası `veritabani-ozeti.sql` iki veri tabanında aynı satır sayısını ve md5 değerini verdi.
