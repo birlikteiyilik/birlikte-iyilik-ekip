@@ -344,7 +344,7 @@ test('daily transfer moves only selected work with comments, files, steps and me
   assert.ok((await to.api('/notifications')).notifications.some(n=>n.nodeId===job.nodeId&&n.title==='İş size devredildi'));
   await db.doc('system/maintenance').delete();await dailyMaintenance({db,service,blob});const backup=(await db.doc('system/backup').get()).data(),saved=JSON.parse(gunzipSync(objects.get(backup.path).bytes));
   assert.equal(saved.boards.flatMap(b=>b.doc.nodes).filter(n=>n.id===job.nodeId).length,1);assert.ok(saved.boards.find(b=>b.id===source.id).transferred.some(t=>t.id===job.nodeId));assert.equal(saved.boards.flatMap(b=>b.files).filter(f=>f.path===path).length,1);
-  const back=await owner.api(`/boards/${target.id}/transfer`,'POST',{operationId:'manager-transfer-back',nodeId:job.nodeId,ownerId:from.uid,expectedRevision:target.revision});assert.equal(back.boardId,source.id);assert.ok((await from.api('/boards/'+source.id)).doc.nodes.some(n=>n.id===job.nodeId));
+  const back=await owner.api(`/boards/${target.id}/transfer`,'POST',{operationId:'manager-transfer-back',nodeId:job.nodeId,ownerId:from.uid,expectedRevision:(await owner.api('/boards/'+target.id)).revision});assert.equal(back.boardId,source.id);assert.ok((await from.api('/boards/'+source.id)).doc.nodes.some(n=>n.id===job.nodeId));
  }finally{await db.recursiveDelete(db.doc('boards/'+job.boardId));await db.recursiveDelete(db.doc('boards/'+other.boardId));}
 });
 
