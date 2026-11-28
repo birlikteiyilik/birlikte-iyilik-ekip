@@ -21,7 +21,7 @@ async function actor(email,role,verified=true){
   actors.push(result);return result;
 }
 before(async()=>{
-  if(process.env.DAL_LOCAL_API!=='1'||!process.env.FIREBASE_AUTH_EMULATOR_HOST||process.env.VERCEL)throw Error('Emulator-only API tests.');
+  if(process.env.DAL_LOCAL_API!=='1'||!process.env.FIREBASE_AUTH_EMULATOR_HOST||process.env.APP_ENV==='production')throw Error('Emulator-only API tests.');
   aa=getServices().auth;
   const {PGlite}=require('@electric-sql/pglite'),engine=new PGlite();let lock=Promise.resolve();
   const pgQuery=async(...args)=>{const result=await engine.query(...args);return {...result,rowCount:result.affectedRows??result.rows.length};};
