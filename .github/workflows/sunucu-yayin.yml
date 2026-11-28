@@ -1,0 +1,69 @@
+name: Ekip sunucu yayını
+
+on:
+  push:
+    branches: [main]
+  # Lets a maintainer deploy a branch (for example before the Vercel cut-over) by hand.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One server, one release at a time: a newer run cancels the one still in progress.
+concurrency:
+  group: ekip-sunucu-yayin
+  cancel-in-progress: true
+
+jobs:
+  yayin:
+    if: github.repository == 'birlikteiyilik/birlikte-iyilik-ekip'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.4'
+      - name: Paketleri kur
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+      # Vercel ran "pnpm test && pnpm build"; the same gate applies here. The Auth emulator
+      # API tests need no extra service on the runner, so they run too.
+      - name: Model, sunucu ve yedek testleri
+        run: corepack pnpm test
+      - name: Auth ve PostgreSQL API testleri
+        run: corepack pnpm test:api
+      - name: Üretim derlemesi
+        run: corepack pnpm build
+      - name: Sürüm klasörü
+        run: node sunucu/surum-hazirla.mjs "$RUNNER_TEMP/ekip-surum"
+      - name: SSH anahtarı
+        env:
+          SUNUCU_SSH_ANAHTARI: ${{ secrets.SUNUCU_SSH_ANAHTARI }}
+          SUNUCU_BILINEN_HOST: ${{ secrets.SUNUCU_BILINEN_HOST }}
+        run: |
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SUNUCU_SSH_ANAHTARI" > "$HOME/.ssh/yayin"
+          chmod 600 "$HOME/.ssh/yayin"
+          printf '%s\n' "$SUNUCU_BILINEN_HOST" > "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+      # The server's SSH gate accepts exactly these two commands for the deploy user.
+      - name: Sunucuya gönder
+        env:
+          SUNUCU_ADRESI: ${{ secrets.SUNUCU_ADRESI }}
+        run: |
+          rsync -rlc --delete --link-dest=/srv/ekip/simdiki/ \
+            -e "ssh -i $HOME/.ssh/yayin -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts" \
+            "$RUNNER_TEMP/ekip-surum/" "deploy@${SUNUCU_ADRESI}:/srv/ekip/gelen/${GITHUB_SHA}/"
+      - name: Yayına al
+        env:
+          SUNUCU_ADRESI: ${{ secrets.SUNUCU_ADRESI }}
+        run: |
+          ssh -i "$HOME/.ssh/yayin" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            "deploy@${SUNUCU_ADRESI}" sudo /usr/local/bin/birlikte-yayinla ekip "${GITHUB_SHA}"
+      - name: Anahtarı sil
+        if: always()
+        run: rm -f "$HOME/.ssh/yayin"
