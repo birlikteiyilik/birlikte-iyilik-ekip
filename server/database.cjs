@@ -1,5 +1,5 @@
 'use strict';
-const {Pool}=require('@neondatabase/serverless');
+const {Pool}=require('pg');
 const {randomUUID}=require('node:crypto');
 let database;
 const TABLE='ekip_documents';
@@ -55,6 +55,13 @@ module.exports.createDocumentStore=function createDocumentStore(pool){
     }
     await client.query(`INSERT INTO ${TABLE}(path,parent_path,document_id,data) VALUES($1,$2,$3,$4::jsonb)${kind==='create'?'':` ON CONFLICT(path) DO UPDATE SET data=${change.merge?TABLE+'.data||EXCLUDED.data':'EXCLUDED.data'}`}`,[ref.path,ref.parentPath,ref.id,data]);
   }
+  // Callers read several documents with Promise.all inside one transaction. One connection
+  // runs one query at a time, so queue them here instead of relying on the driver's
+  // implicit queue (deprecated in pg 8, removed in pg 9).
+  function serial(connection){
+    let tail=Promise.resolve();
+    return {query(...args){const run=tail.then(()=>connection.query(...args));tail=run.catch(()=>{});return run;}};
+  }
   function transaction(client){
     const changes=[];
     return {changes,async get(target){if(changes.length)throw Error('All transaction reads must precede writes.');return target instanceof Ref?read(target,client):query(target,client);},
@@ -63,23 +70,32 @@ module.exports.createDocumentStore=function createDocumentStore(pool){
   async function runTransaction(fn,options={}){
     await ensure();
     for(let attempt=0;attempt<5;attempt++){
-      const client=await pool.connect();
+      const connection=await pool.connect(),client=serial(connection);let broken=false;
       try {
         await client.query(options.readOnly?'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY':'BEGIN ISOLATION LEVEL SERIALIZABLE');
         const tx=transaction(client),result=await fn(tx);
         for(const change of tx.changes)await write(change,client);
         await client.query('COMMIT');return result;
-      }catch(e){await client.query('ROLLBACK').catch(()=>{});if(['40001','40P01'].includes(e.code)&&attempt<4){await new Promise(r=>setTimeout(r,20*(attempt+1)));continue;}throw e;}
-      finally{client.release();}
+      }catch(e){await client.query('ROLLBACK').catch(()=>{broken=true;});if(['40001','40P01'].includes(e.code)&&attempt<4){await new Promise(r=>setTimeout(r,20*(attempt+1)));continue;}throw e;}
+      // A connection that cannot even roll back is discarded instead of being returned to the long-lived pool.
+      finally{connection.release(broken||undefined);}
     }
   }
   return {doc:path=>new Ref(path),collection:path=>new Query(pathCheck(path)),collectionGroup:name=>new Query(name,true),getAll:(...refs)=>Promise.all(refs.map(r=>r.get())),runTransaction,
     batch(){const ops=[],batch={set(ref,data,options){ops.push({kind:'set',ref,data,merge:options?.merge});return batch;},create(ref,data){ops.push({kind:'create',ref,data});return batch;},update(ref,data){ops.push({kind:'update',ref,data});return batch;},delete(ref){ops.push({kind:'delete',ref});return batch;},async commit(){return runTransaction(async tx=>tx.changes.push(...ops));}};return batch;},
-    async recursiveDelete(ref){await ensure();await pool.query(`DELETE FROM ${TABLE} WHERE path=$1 OR left(path,length($2))=$2`,[ref.path,ref.path+'/']);},async terminate(){await pool.end?.();}};
+    async recursiveDelete(ref){await ensure();await pool.query(`DELETE FROM ${TABLE} WHERE path=$1 OR left(path,length($2))=$2`,[ref.path,ref.path+'/']);},async ping(){await pool.query('SELECT 1');},async terminate(){await pool.end?.();}};
 };
 module.exports.getDatabase=function getDatabase(){
   if(database)return database;
-  if(!process.env.DATABASE_URL)throw Object.assign(new Error('Vercel database connection is missing.'),{status:503});
-  database=module.exports.createDocumentStore(new Pool({connectionString:process.env.DATABASE_URL,max:3,idleTimeoutMillis:10000,connectionTimeoutMillis:10000}));
+  if(!process.env.DATABASE_URL)throw Object.assign(new Error('DATABASE_URL is missing.'),{status:503});
+  // Local PostgreSQL over a Unix socket (peer authentication): at most 10 connections per the server contract.
+  const pool=new Pool({connectionString:process.env.DATABASE_URL,max:10,idleTimeoutMillis:30000,connectionTimeoutMillis:10000,application_name:'ekip'});
+  // An idle client can lose its connection (for example during a PostgreSQL restart); without a listener this would crash the process.
+  pool.on('error',e=>console.error('Ekip PostgreSQL idle client error',e.code||e.name||'unknown'));
+  database=module.exports.createDocumentStore(pool);
   return database;
+};
+module.exports.closeDatabase=async function closeDatabase(){
+  if(!database)return;
+  const current=database;database=undefined;await current.terminate();
 };
